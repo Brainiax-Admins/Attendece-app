@@ -36,12 +36,10 @@ export default function App() {
 
   if (!signedIn) {
     return (
-      <div className="app-shell">
-        <div className="page page-scroll">
-          <Routes>
-            <Route path="*" element={<Login />} />
-          </Routes>
-        </div>
+      <div className="login-screen">
+        <Routes>
+          <Route path="*" element={<Login />} />
+        </Routes>
       </div>
     );
   }
