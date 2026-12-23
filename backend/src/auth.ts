@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { browserIdSchema, lockBrowserToEmployee, readBrowserId } from './browserLock.js';
 import { clock } from './calendar.js';
-import { active, audit, checkPassword, cleanIp, digest, Fault, hashPassword, invalidSession, loginFailure, matchesPassword, nonce, passSchema, profile, tx, type Actor, type DB, type Tokens } from './common.js';
+import { active, audit, checkPassword, digest, Fault, hashPassword, invalidSession, loginFailure, matchesPassword, nonce, passSchema, profile, tx, type Actor, type DB, type Tokens } from './common.js';
 import type { State } from './cache.js';
 import type { Session } from './contract.js';
 
@@ -28,7 +28,7 @@ export async function authRoutes(api:FastifyInstance, pool:pg.Pool,state:State,t
   }
 
   api.post('/auth/login',async req=>{
-    const ip=cleanIp(req.ip);
+    const ip=req.clientIp;
     await state.limit('login:'+ip,120,60);
     const browserId=readBrowserId(req);
     const b=z.strictObject({
@@ -66,7 +66,7 @@ export async function authRoutes(api:FastifyInstance, pool:pg.Pool,state:State,t
   });
 
   api.post('/auth/refresh',async req=>{
-    const ip=cleanIp(req.ip);
+    const ip=req.clientIp;
     await state.limit('refresh:'+ip,600,60);
     const {refreshToken}=z.strictObject({refreshToken:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).parse(req.body);
     const h=digest(refreshToken);
@@ -101,7 +101,7 @@ export async function authRoutes(api:FastifyInstance, pool:pg.Pool,state:State,t
       const {rows:[e]}=await db.query('SELECT password_hash FROM employees WHERE id=$1',[a.sub]);
       if(!await matchesPassword(e.password_hash,b.currentPassword)) throw loginFailure();
       await db.query('UPDATE employees SET password_hash=$2,must_change_password=false,failed_logins=0,locked_until=NULL WHERE id=$1',[a.sub,await hashPassword(b.newPassword)]);
-      await audit(db,a.sub,'password_changed',cleanIp(req.ip));
+      await audit(db,a.sub,'password_changed',req.clientIp);
       return session(db,a.sub,a.keyHash,false);
     });
   });
@@ -111,7 +111,7 @@ export async function authRoutes(api:FastifyInstance, pool:pg.Pool,state:State,t
     z.strictObject({refreshToken:z.string().max(128).optional()}).optional().parse(req.body);
     await tx(pool,async db=>{
       await db.query('UPDATE session_families SET revoked_at=now() WHERE id=$1',[a.family]);
-      await audit(db,a.sub,'logout',cleanIp(req.ip));
+      await audit(db,a.sub,'logout',req.clientIp);
     });
     return reply.code(204).send();
   });

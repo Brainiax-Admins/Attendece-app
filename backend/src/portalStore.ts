@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import type pg from 'pg';
+import { audit, hashPassword, tx } from './common.js';
 
 export type PortalEmployee = {
   id: string;
@@ -195,6 +197,113 @@ export function createMockPortalStore(): PortalStore {
           working,
         },
         rows,
+        serverTime: new Date().toISOString(),
+      };
+    },
+  };
+}
+
+function iso(value: Date | string | null | undefined) {
+  if (!value) return null;
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function dashboardStatus(checkIn: string | null, checkOut: string | null, lateMinutes: number): PunchStatus {
+  if (!checkIn) return 'absent';
+  if (!checkOut) return lateMinutes > 0 ? 'late' : 'working';
+  return lateMinutes > 0 ? 'late' : 'present';
+}
+
+/** Live portal store backed by PostgreSQL attendance tables. */
+export function createPgPortalStore(pool: pg.Pool): PortalStore {
+  return {
+    async listEmployees() {
+      const { rows } = await pool.query<PortalEmployee>(
+        `SELECT e.id, e.employee_code AS "employeeCode", e.full_name AS name, e.email, e.department,
+                s.name AS shift, e.is_active AS active, to_char(e.start_date,'YYYY-MM-DD') AS "startDate"
+         FROM employees e JOIN shifts s ON s.id=e.shift_id
+         ORDER BY e.employee_code`,
+      );
+      return rows;
+    },
+
+    async createEmployee(input) {
+      const code = input.code.trim();
+      const email = input.email.trim().toLowerCase();
+      const name = input.name.trim();
+      const department = input.department.trim();
+      const shiftName = input.shift?.trim() || 'Day';
+      const temporaryPassword = randomBytes(18).toString('base64url');
+      const passwordHash = await hashPassword(temporaryPassword);
+      try {
+        const employee = await tx(pool, async (db) => {
+          const { rows: [shift] } = await db.query('SELECT id FROM shifts WHERE name=$1', [shiftName]);
+          if (!shift) throw Object.assign(new Error('Unknown shift'), { code: 'CONFLICT' });
+          const { rows: [row] } = await db.query<PortalEmployee>(
+            `INSERT INTO employees(employee_code,full_name,email,department,shift_id,password_hash,start_date)
+             VALUES($1,$2,$3,$4,$5,$6,(now() AT TIME ZONE 'Asia/Karachi')::date)
+             RETURNING id, employee_code AS "employeeCode", full_name AS name, email, department,
+                       $7::text AS shift, is_active AS active, to_char(start_date,'YYYY-MM-DD') AS "startDate"`,
+            [code, name, email, department, shift.id, passwordHash, shiftName],
+          );
+          await audit(db, row.id, 'employee_provisioned', null);
+          return row;
+        });
+        return { ...employee, temporaryPassword };
+      } catch (e) {
+        const err = e as { code?: string };
+        if (err.code === '23505') throw Object.assign(new Error('Employee code or email already exists'), { code: 'CONFLICT' });
+        throw e;
+      }
+    },
+
+    async dashboard(date: string) {
+      const { rows } = await pool.query<{
+        employeeId: string;
+        name: string;
+        employeeCode: string;
+        department: string;
+        checkIn: Date | string | null;
+        checkOut: Date | string | null;
+        lateMinutes: number;
+      }>(
+        `SELECT e.id AS "employeeId", e.full_name AS name, e.employee_code AS "employeeCode", e.department,
+                d.check_in AS "checkIn", d.check_out AS "checkOut", coalesce(d.late_minutes,0) AS "lateMinutes"
+         FROM employees e
+         LEFT JOIN attendance_days d ON d.employee_id=e.id AND d.attendance_date=$1::date
+         WHERE e.is_active
+         ORDER BY e.full_name`,
+        [date],
+      );
+      const dashboardRows: DashboardRow[] = rows.map((r) => {
+        const checkIn = iso(r.checkIn);
+        const checkOut = iso(r.checkOut);
+        const lateMinutes = Number(r.lateMinutes) || 0;
+        return {
+          employeeId: r.employeeId,
+          name: r.name,
+          employeeCode: r.employeeCode,
+          department: r.department,
+          checkIn,
+          checkOut,
+          status: dashboardStatus(checkIn, checkOut, lateMinutes),
+          lateMinutes: checkIn ? lateMinutes : 0,
+        };
+      });
+      const present = dashboardRows.filter((r) => r.status === 'present' || r.status === 'working' || r.status === 'late').length;
+      const late = dashboardRows.filter((r) => r.lateMinutes > 0 && r.checkIn).length;
+      const absent = dashboardRows.filter((r) => r.status === 'absent').length;
+      const working = dashboardRows.filter((r) => r.status === 'working' || (r.checkIn && !r.checkOut)).length;
+      return {
+        date,
+        stats: {
+          totalEmployees: dashboardRows.length,
+          present,
+          late,
+          absent,
+          working,
+        },
+        rows: dashboardRows,
         serverTime: new Date().toISOString(),
       };
     },

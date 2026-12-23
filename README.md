@@ -8,10 +8,10 @@ Employees open a **website URL** on any phone or computer browser. There is **no
 |--------|------|------------------|
 | Employee UI | React + Vite in `web/` | **Vercel** + your domain |
 | Admin portal | React + Vite in `portal/` | Separate Vercel project / subdomain |
-| API | Fastify + TypeScript in `backend/` | Always-on free VM (e.g. Oracle Cloud Always Free) |
-| Database | PostgreSQL + Redis | Same VM or always-on managed Postgres (not a sleeping free tier) |
+| API | Fastify + TypeScript in `backend/` | **Render** |
+| Database | PostgreSQL + Redis | **Supabase** + **Upstash** |
 
-Punch security is **server-side office public IP** + login session + one-device-per-day lock. Until Postgres is wired for portal writes, the portal uses an **in-memory mock store**.
+Punch security is **server-side office public IP** + login session + one-device-per-day lock. The live API reads and writes portal employees and dashboard rows in PostgreSQL.
 
 ## Try the employee UI
 
@@ -43,7 +43,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5174 and sign in. API base is `portal/.env` → `VITE_API_BASE_URL=http://127.0.0.1:3001/api/v1`.
+Open http://localhost:5174 and sign in. For mock mode, API base is `portal/.env` → `VITE_API_BASE_URL=http://127.0.0.1:3001/api/v1`. For live Postgres, run the full API on port 3000 and set `VITE_API_BASE_URL=http://127.0.0.1:3000/api/v1`.
 
 ## Connect employee app to a live API
 
@@ -55,11 +55,14 @@ VITE_API_BASE_URL=http://127.0.0.1:3000/api/v1
 ```
 
 3. Set API `ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174` (add Vercel domains in production).
-4. Optional: `PORTAL_PASSWORD=...` on the full API to expose the same portal routes with the mock store until `PgPortalStore` is added.
+4. Set `PORTAL_PASSWORD=...` on the full API to expose portal routes against Postgres.
 
-## Deploy frontend to Vercel
+## Deploy
 
-Point a project at this repo. `vercel.json` builds `web/` and serves `web/dist`. Deploy `portal/` as a second project with its own `VITE_API_BASE_URL`.
+1. Push this repo to GitHub.
+2. Create a Render web service from `render.yaml` (root `backend/`). Set the secret env vars from `backend/.env.example`.
+3. Create two Vercel projects from this repo: Root Directory `web` and Root Directory `portal`. Set `VITE_API_BASE_URL=https://YOUR-RENDER-SERVICE.onrender.com/api/v1` on both.
+4. After Vercel gives the two site URLs, set Render `ALLOWED_ORIGINS` to those HTTPS origins.
 
 ## Project layout
 

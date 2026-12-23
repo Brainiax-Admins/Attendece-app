@@ -16,3 +16,4 @@ __pycache__/
 *.ipa
 *.aab
 .vercel
+backend/certs/

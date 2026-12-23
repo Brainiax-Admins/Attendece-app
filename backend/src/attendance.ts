@@ -9,7 +9,7 @@ import {
   readBrowserId,
 } from './browserLock.js';
 import { PORTAL_CHANNEL, type State } from './cache.js';
-import { active,audit,cleanIp,digest,Fault,tx,type Actor,type DB } from './common.js';
+import { active,audit,digest,Fault,tx,type Actor,type DB } from './common.js';
 import { arrival,clock,dayRow,history,minutesWorked,today } from './calendar.js';
 
 const outside=()=>new Fault(403,'OUTSIDE_OFFICE','Connect to the office network to punch.');
@@ -23,7 +23,7 @@ async function onNetwork(db:DB,ip:string):Promise<boolean> {
 /** Browser-first attendance: session + office IP. No native app / device crypto required. */
 export function attendanceRoutes(api:FastifyInstance,pool:pg.Pool,state:State,access:Access) {
   api.get('/attendance/eligibility',async req=>{
-    const a=await access(req),ip=cleanIp(req.ip);
+    const a=await access(req),ip=req.clientIp;
     const browserId=readBrowserId(req);
     const [office,c]=await Promise.all([onNetwork(pool,ip),clock(pool,a.sub)]);
     const browserTaken=await browserLockedToOther(pool,browserId,a.sub,c.date);
@@ -42,7 +42,7 @@ export function attendanceRoutes(api:FastifyInstance,pool:pg.Pool,state:State,ac
   });
 
   api.post('/attendance/punch',async req=>{
-    const a=await access(req),ip=cleanIp(req.ip);
+    const a=await access(req),ip=req.clientIp;
     const browserId=readBrowserId(req);
     await state.limit('punch:'+a.sub,40,60);
     const key=z.uuid().parse(req.headers['idempotency-key']);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { buildApp, createMockPortalStore, makePortalAuth } from './app.js';
+import { buildApp, makePortalAuth } from './app.js';
+import { createPgPortalStore } from './portalStore.js';
 import { connectState } from './cache.js';
 import { makeTokens,poolFor } from './common.js';
 const env=z.object({NODE_ENV:z.enum(['production','development','test']).default('production'),DATABASE_URL:z.url(),REDIS_URL:z.url(),
@@ -18,7 +19,7 @@ if(perms.rows[0].elevated) throw Error('DATABASE_URL must use the restricted run
 const cache=await connectState(env.REDIS_URL);
 const app=await buildApp({pool,state:cache.state,tokens,trustedProxies:env.TRUSTED_PROXY_CIDRS,production:env.NODE_ENV==='production',
   logging:true,androidBuild:env.ANDROID_BUILD,apkUrl:env.APK_URL,allowedOrigins:env.ALLOWED_ORIGINS,portalToken:env.PORTAL_SYNC_TOKEN,
-  portalPassword:env.PORTAL_PASSWORD,portalAuth,portalStore:env.PORTAL_PASSWORD?createMockPortalStore():undefined});
+  portalPassword:env.PORTAL_PASSWORD,portalAuth,portalStore:env.PORTAL_PASSWORD?createPgPortalStore(pool):undefined});
 app.addHook('onClose',async()=>{await Promise.all([pool.end(),cache.close()]);});
 let stopping=false;
 for(const sig of ['SIGINT','SIGTERM']) process.on(sig,()=>{if(!stopping){stopping=true;void app.close();}});

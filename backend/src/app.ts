@@ -11,7 +11,14 @@ import {
   type PortalAuth,
   type PortalStore,
 } from './portal.js';
-import { cleanIp, Fault, parseOrigins, trustProxy, type Tokens } from './common.js';
+export { createPgPortalStore } from './portalStore.js';
+import { Fault, parseOrigins, requestIp, trustProxy, type Tokens } from './common.js';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    clientIp: string;
+  }
+}
 import type { State } from './cache.js';
 
 export async function buildApp(o: {
@@ -51,6 +58,7 @@ export async function buildApp(o: {
     return reply.code(503).send({ error: { code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable. Please try again.' } });
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Endpoint not found.' } }));
+  app.decorateRequest('clientIp', '');
   app.addHook('onRequest', async (req, reply) => {
     reply
       .header('Cache-Control', 'no-store')
@@ -86,7 +94,8 @@ export async function buildApp(o: {
     }
     let ip: string;
     try {
-      ip = cleanIp(req.ip);
+      ip = requestIp(req, trusted);
+      req.clientIp = ip;
     } catch {
       throw new Fault(400, 'INVALID_IP', 'Invalid connection address.');
     }

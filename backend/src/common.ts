@@ -68,9 +68,20 @@ export function trustProxy(list: string) {
     return peer.kind()===range.kind() && peer.match(range,bits);
   });
 }
+export function requestIp(
+  req: { ip: string; headers: Record<string, unknown>; raw: { socket: { remoteAddress?: string } } },
+  trusted: (addr: string, hop: number) => boolean,
+) {
+  const peer = req.raw.socket.remoteAddress;
+  if (peer && trusted(peer, 0)) {
+    const connecting = req.headers['cf-connecting-ip'];
+    if (typeof connecting === 'string' && connecting.trim()) return cleanIp(connecting.trim());
+  }
+  return cleanIp(req.ip);
+}
 export function poolFor(url: string,max=20, ca?:string) {
   const opts: pg.PoolConfig={connectionString:url,max,options:'-c search_path=attendance,pg_catalog -c timezone=UTC -c statement_timeout=10000 -c idle_in_transaction_session_timeout=15000'};
-  if (process.env.NODE_ENV==='production') {
+  if (process.env.NODE_ENV==='production' || ca) {
     // URL SSL options otherwise override node-postgres's explicit verification settings.
     const u=new URL(url);
     for (const k of [...u.searchParams.keys()]) if(k.startsWith('ssl') || k==='options') throw Error('Configure TLS via DATABASE_CA, not connection URL options');

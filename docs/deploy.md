@@ -4,10 +4,11 @@
 
 1. Buy a domain (optional but recommended).
 2. Deploy `web/` to **Vercel** and attach the domain.
-3. Run `backend/` + PostgreSQL + Redis on an **always-on free VM** (Oracle Cloud Always Free is a common choice). Do **not** use sleeping free DBaaS tiers for live punches.
-4. Set `ALLOWED_ORIGINS=https://your-domain` on the API.
-5. Set `VITE_API_BASE_URL=https://api.your-domain/api/v1` when building the web app.
+3. Run `backend/` on **Render**, PostgreSQL on **Supabase**, and Redis on **Upstash**.
+4. Set `ALLOWED_ORIGINS` on the API to the Vercel employee and portal origins.
+5. Set `VITE_API_BASE_URL=https://your-api.onrender.com/api/v1` when building the web and portal apps.
 6. Add the office public IP: `npm run network -- --label Office --cidr x.x.x.x/32`.
+7. On Render, set `HOST=0.0.0.0` and `TRUSTED_PROXY_CIDRS` so the API can read the real client IP behind the proxy.
 
 ## Security model
 
