@@ -1,0 +1,32 @@
+name: attendance-dev
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: attendance
+      POSTGRES_USER: attendance_owner
+      POSTGRES_PASSWORD: ${DEV_DB_OWNER_PASSWORD:?Run npm run setup:dev}
+      DEV_DB_APP_PASSWORD: ${DEV_DB_APP_PASSWORD:?Run npm run setup:dev}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports: ["127.0.0.1:55432:5432"]
+    volumes:
+      - attendance-db:/var/lib/postgresql/data
+      - ./dev/01-runtime.sh:/docker-entrypoint-initdb.d/01-runtime.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U attendance_owner -d attendance"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${DEV_REDIS_PASSWORD:?Run npm run setup:dev}", "--save", "", "--appendonly", "no", "--maxmemory-policy", "noeviction"]
+    environment:
+      REDISCLI_AUTH: ${DEV_REDIS_PASSWORD}
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  attendance-db:

@@ -1,0 +1,69 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Always-on private PostgreSQL for Office Attendance. Creates billable RDS resources only when deployed.
+Parameters:
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  PrivateSubnets:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private DB subnets in at least two availability zones of this VPC.
+  ApiSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Existing API or RDS Proxy security group, in the same VPC.
+  InstanceClass:
+    Type: String
+    Default: db.t4g.medium
+Resources:
+  Subnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private attendance database subnets
+      SubnetIds: !Ref PrivateSubnets
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PostgreSQL only from the attendance service
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ApiSecurityGroup
+  Parameters17:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Attendance TLS and slow-query logging
+      Family: postgres17
+      Parameters:
+        rds.force_ssl: '1'
+        log_min_duration_statement: '100'
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: '17'
+      DBInstanceClass: !Ref InstanceClass
+      DBName: attendance
+      MasterUsername: attendance_owner
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref Subnets
+      DBParameterGroupName: !Ref Parameters17
+      VPCSecurityGroups: [!Ref Firewall]
+      PubliclyAccessible: false
+      MultiAZ: true
+      StorageEncrypted: true
+      StorageType: gp3
+      AllocatedStorage: '30'
+      MaxAllocatedStorage: 150
+      BackupRetentionPeriod: 14
+      CopyTagsToSnapshot: true
+      DeletionProtection: true
+      AutoMinorVersionUpgrade: true
+      EnableCloudwatchLogsExports: [postgresql, upgrade]
+Outputs:
+  DatabaseHost:
+    Value: !GetAtt Database.Endpoint.Address
+  MigrationSecretArn:
+    Description: Migration/bootstrap account only. The API uses a separate restricted database user.
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
