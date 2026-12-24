@@ -11,7 +11,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-shell">
       <div className="page">{children}</div>
-      <nav className="nav" aria-label="Main">
+      <nav className="nav bx-nav" aria-label="Main">
         <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : undefined)}>
           <IconHome size={22} />
           Home
